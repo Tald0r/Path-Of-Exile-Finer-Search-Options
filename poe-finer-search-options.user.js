@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poe trade finer-search-options
 // @namespace    http://tampermonkey.net/
-// @version      3.2.2
+// @version      3.3.0
 // @updateURL    https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @downloadURL  https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @description  enables finer search options in the official Path of Exile 1 and 2 trade sites, allowing filtering in/out mods directly from the current search result list
@@ -94,6 +94,8 @@
             #finer-live-contact button[aria-pressed="true"] { background: #185b2b; }
             #finer-live-contact label { display: block; margin-bottom: 4px; }
             #finer-live-contact select { width: 100%; padding: 4px; background: #222; color: white; border: 1px solid #777; }
+            #finer-live-contact .finer-live-delays { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+            #finer-live-contact input { box-sizing: border-box; width: 100%; padding: 4px; background: #222; color: white; border: 1px solid #777; }
             #finer-live-contact-status { display: block; margin-top: 8px; }
         </style>
     `);
@@ -177,6 +179,10 @@
         '<option value="whisper">Direct Whisper</option>',
         '<option value="travel">Travel to Hideout</option>',
         '</select>',
+        '<div class="finer-live-delays">',
+        '<label>Min delay (ms)<input name="min-delay" type="number" min="1" max="2147483647" step="1" value="1500" required></label>',
+        '<label>Max delay (ms)<input name="max-delay" type="number" min="1" max="2147483647" step="1" value="2500" required></label>',
+        '</div>',
         '<output id="finer-live-contact-status" aria-live="polite">Off</output>'
     ].join('');
 
@@ -324,6 +330,8 @@
     const liveContactToggle = liveContactPanel.querySelector('button');
     const liveContactMode = liveContactPanel.querySelector('select');
     const liveContactStatus = liveContactPanel.querySelector('output');
+    const minContactDelay = liveContactPanel.querySelector('[name="min-delay"]');
+    const maxContactDelay = liveContactPanel.querySelector('[name="max-delay"]');
     const contactedListings = new Set();
     const pendingLiveListings = new Set();
     const knownLiveListings = new Set();
@@ -332,12 +340,20 @@
     let liveContactUnsubscribe;
     let liveContactScheduled = false;
     let liveContactClicks = 0;
+    let nextContactAt = 0;
+    let liveContactTimer;
+
+    function validContactDelays() {
+        return minContactDelay.validity.valid && maxContactDelay.validity.valid &&
+            minContactDelay.valueAsNumber <= maxContactDelay.valueAsNumber;
+    }
 
     function updateLiveContactStatus() {
         let status = 'Off';
         if (liveContactEnabled) {
             const active = getTradeApp()?.transient?.search?.active;
-            if (!active?.live) status = 'Waiting for live search';
+            if (!validContactDelays()) status = 'Enter positive delays with Min ≤ Max';
+            else if (!active?.live) status = 'Waiting for live search';
             else if (active.dirty) status = 'Filters changed. Run Search';
             else status = 'Waiting for new items';
             status += ' · ' + liveContactClicks + ' clicks';
@@ -371,6 +387,18 @@
             return;
         }
 
+        if (!validContactDelays()) return;
+        const remainingDelay = nextContactAt - performance.now();
+        if (remainingDelay > 0) {
+            if (liveContactTimer === undefined) {
+                liveContactTimer = setTimeout(() => {
+                    liveContactTimer = undefined;
+                    scheduleLiveContacts();
+                }, Math.ceil(remainingDelay));
+            }
+            return;
+        }
+
         const whisperLabel = app.translate('Direct Whisper');
         const travelLabel = app.translate('Travel to Hideout');
         for (const row of document.querySelectorAll('#trade .resultset > .row[data-id]')) {
@@ -395,7 +423,12 @@
             // Mark before clicking so DOM updates cannot contact the listing twice.
             contactedListings.add(id);
             liveContactClicks++;
+            const min = minContactDelay.valueAsNumber;
+            const max = maxContactDelay.valueAsNumber;
+            nextContactAt = performance.now() + min + Math.floor(Math.random() * (max - min + 1));
             button.click();
+            scheduleLiveContacts();
+            break;
         }
         updateLiveContactStatus();
     }
@@ -440,6 +473,8 @@
             liveContactEnabled = false;
             liveContactUnsubscribe?.();
             liveContactObserver.disconnect();
+            clearTimeout(liveContactTimer);
+            liveContactTimer = undefined;
             pendingLiveListings.clear();
         }
 
@@ -448,6 +483,9 @@
         liveContactToggle.setAttribute('aria-label', liveContactEnabled ? 'Disable live contact' : 'Enable live contact');
         updateLiveContactStatus();
     });
+
+    minContactDelay.addEventListener('input', scheduleLiveContacts);
+    maxContactDelay.addEventListener('input', scheduleLiveContacts);
 
     liveContactMode.addEventListener('change', () => {
         // A mode change applies to the next arrivals.
