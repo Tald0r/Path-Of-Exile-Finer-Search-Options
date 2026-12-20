@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poe trade finer-search-options
 // @namespace    http://tampermonkey.net/
-// @version      2.1.0
+// @version      2.1.1
 // @updateURL    https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @downloadURL  https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @description  enables finer search options in Path of exile official trade site, allowing filtering in/out mods directly from the current search result list
@@ -166,17 +166,47 @@
     );
     let savingSearch = false;
 
+    let tradeApplication;
+
+    function getTradeApp() {
+        // Modern trade keeps its stateful component behind the module's root ref.
+        const vueApp = tradeApplication?.app;
+        const root = vueApp?._instance ?? vueApp?._container?._vnode?.component;
+        return root?.refs?.app ?? window.app;
+    }
+
+    async function connectTradeApp() {
+        const entryPattern = /import\(['"](https:\/\/web\.poecdn\.com\/dist\/js\/trade\.[\w-]+\.js)['"]\)/;
+        const entry = [...document.scripts]
+            .map(script => script.textContent.match(entryPattern)?.[1])
+            .find(Boolean);
+        if (!entry) return;
+        try {
+            // Importing the already-loaded entry reuses the site's application.
+            tradeApplication = (await import(entry)).default;
+        } catch (error) {
+            console.error('[PoE Finer Search Options] Could not connect to the trade app', error);
+        }
+    }
+
+    connectTradeApp();
+
     async function changeSearch(update) {
-        const app = window.app;
+        const app = getTradeApp();
         const button = document.querySelector('#trade button.search-btn');
-        if (savingSearch || !app?.loaded || app.state.tab !== 'search' || !button || button.disabled) return;
+        const loaded = app?.loaded === true || app?.loaded?.settled;
+        if (savingSearch || !loaded || app.state.tab !== 'search' || !button || button.disabled) return;
 
         savingSearch = true;
         try {
             if (!update(app.$store, app.state)) return;
             // The current client compresses the query before updating browser history.
             await app.save(true);
-            if (window.app === app && app.state.tab === 'search' && button.isConnected) button.click();
+            await app.$nextTick();
+            const searchButton = document.querySelector('#trade button.search-btn');
+            if (getTradeApp() === app && app.state.tab === 'search' && searchButton && !searchButton.disabled) {
+                searchButton.click();
+            }
         } catch (error) {
             console.error('[PoE Finer Search Options] Could not update the trade search', error);
         } finally {
@@ -265,7 +295,7 @@
     };
 
     function updateMod(mod) {
-        const app = window.app;
+        const app = getTradeApp();
         const id = statId(mod);
         const groups = app?.state?.stats ?? [];
         const filtered = Boolean(id && hasStatFilter(groups, id));
@@ -307,7 +337,7 @@
             }
             updateMod(mod);
             buttonsSpan.detach();
-            window.app.$refs.toastr?.Add({
+            getTradeApp().$refs.toastr?.Add({
                 msg: type === 'and' ? 'Mod added to your stat filters.' : 'Mod added to your exclusion filters.',
                 progressbar: false,
                 timeout: 3000
