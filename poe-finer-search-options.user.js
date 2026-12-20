@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poe trade finer-search-options
 // @namespace    http://tampermonkey.net/
-// @version      3.2.0
+// @version      3.2.1
 // @updateURL    https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @downloadURL  https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @description  enables finer search options in the official Path of Exile 1 and 2 trade sites, allowing filtering in/out mods directly from the current search result list
@@ -541,10 +541,13 @@
                 store.commit('pushStatGroup', { type, filters: [createFilter(id)] });
             } else {
                 const index = state.stats[group].filters.findIndex(filter => filter.id === id);
-                if (index < 0) store.commit('setStatFilter', { group, value: createFilter(id) });
-                else store.commit('setStatFilter', {
-                    group, index, value: { ...state.stats[group].filters[index], disabled: false }
-                });
+                if (index < 0) {
+                    store.commit('setStatFilter', { group, value: createFilter(id) });
+                } else {
+                    store.commit('setStatFilter', {
+                        group, index, value: { ...state.stats[group].filters[index], disabled: false }
+                    });
+                }
             }
             updateMod(mod);
             buttonsSpan.detach();
@@ -579,10 +582,13 @@
                 } else {
                     const filter = filters[index];
                     const min = filter.value?.min || 0;
-                    if (!min && !more) store.commit('removeStatFilter', { group, index });
-                    else store.commit('setStatFilter', {
-                        group, index, value: { ...filter, value: { ...filter.value, min: min + (more ? 10 : -10) } }
-                    });
+                    if (!min && !more) {
+                        store.commit('removeStatFilter', { group, index });
+                    } else {
+                        store.commit('setStatFilter', {
+                            group, index, value: { ...filter, value: { ...filter.value, min: min + (more ? 10 : -10) } }
+                        });
+                    }
                 }
                 changed = true;
             }
