@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poe trade finer-search-options
 // @namespace    http://tampermonkey.net/
-// @version      2.1.1
+// @version      2.1.2
 // @updateURL    https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @downloadURL  https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @description  enables finer search options in Path of exile official trade site, allowing filtering in/out mods directly from the current search result list
@@ -164,7 +164,6 @@
     const hasStatFilter = (groups, id) => groups.some(group =>
         !group.disabled && group.filters.some(filter => !filter.disabled && filter.id === id)
     );
-    let savingSearch = false;
 
     let tradeApplication;
 
@@ -191,26 +190,19 @@
 
     connectTradeApp();
 
-    async function changeSearch(update) {
+    function changeSearch(update) {
         const app = getTradeApp();
         const button = document.querySelector('#trade button.search-btn');
         const loaded = app?.loaded === true || app?.loaded?.settled;
-        if (savingSearch || !loaded || app.state.tab !== 'search' || !button || button.disabled) return;
+        if (!loaded || app.state.tab !== 'search' || !button || button.disabled) return;
 
-        savingSearch = true;
         try {
-            if (!update(app.$store, app.state)) return;
-            // The current client compresses the query before updating browser history.
-            await app.save(true);
-            await app.$nextTick();
-            const searchButton = document.querySelector('#trade button.search-btn');
-            if (getTradeApp() === app && app.state.tab === 'search' && searchButton && !searchButton.disabled) {
-                searchButton.click();
+            if (update(app.$store, app.state)) {
+                // Keep the result list in place while the user builds the next search.
+                app.$store.commit('setSearchDirty');
             }
         } catch (error) {
             console.error('[PoE Finer Search Options] Could not update the trade search', error);
-        } finally {
-            savingSearch = false;
         }
     }
 

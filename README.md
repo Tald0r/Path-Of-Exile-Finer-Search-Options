@@ -39,7 +39,7 @@ install [Tampermonkey](https://www.tampermonkey.net)
 
 #### clicking "+" adds the mod to [AND] filter group. If none exists, it will create one.
 #### clicking "-" adds the mod to [NOT] filter group. If none exists, it will create one.
-#### your search refreshes itself when you add/remove a filter
+#### Add several filters, then click Search once to refresh the results.
 
 *you can also easily see what mods are already present in your [AND] filter groups (highlighted in green)*
 ![](https://github.com/maxbourdarie/Path-Of-Exile-Finer-Search-Options/blob/master/images/finer-search-filtered-stat.png)
@@ -60,7 +60,7 @@ install [Tampermonkey](https://www.tampermonkey.net)
 * "-" decreases the minimum requirement by 10
   * if the filter requirement is already 0, it removes it instead
   
-#### when you click a button, your search refreshes
+#### Preset and buyout buttons also update the filters. Click Search when you are ready.
 
 ---
 
