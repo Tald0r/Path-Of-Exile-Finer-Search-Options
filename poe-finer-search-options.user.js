@@ -1,13 +1,15 @@
 // ==UserScript==
 // @name         Poe trade finer-search-options
 // @namespace    http://tampermonkey.net/
-// @version      2.1.2
+// @version      3.0.0
 // @updateURL    https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @downloadURL  https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
-// @description  enables finer search options in Path of exile official trade site, allowing filtering in/out mods directly from the current search result list
+// @description  enables finer search options in the official Path of Exile 1 and 2 trade sites, allowing filtering in/out mods directly from the current search result list
 // @author       Maxime B, Taldor
 // @match        https://www.pathofexile.com/trade
 // @match        https://www.pathofexile.com/trade/*
+// @match        https://www.pathofexile.com/trade2
+// @match        https://www.pathofexile.com/trade2/*
 // @require      https://ajax.googleapis.com/ajax/libs/jquery/3.4.1/jquery.min.js
 // @license      MIT
 // @grant        none
