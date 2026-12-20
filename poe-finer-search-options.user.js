@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poe trade finer-search-options
 // @namespace    http://tampermonkey.net/
-// @version      3.1.0
+// @version      3.2.0
 // @updateURL    https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @downloadURL  https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @description  enables finer search options in the official Path of Exile 1 and 2 trade sites, allowing filtering in/out mods directly from the current search result list
@@ -75,6 +75,26 @@
             .finer-search-global-section + .finer-search-global-section { margin-top: 5px; }
             .finer-search-global-section { padding-top: 5px;    position: relative; }
             .finer-search-global-section + .finer-search-global-section { border-top: solid 1px; }
+            #finer-live-contact {
+                display: none;
+                position: fixed;
+                right: 10px;
+                bottom: 20px;
+                z-index: 1001;
+                width: 220px;
+                padding: 10px;
+                background: rgba(0, 0, 0, .9);
+                border: 1px solid rgb(138, 86, 9);
+                color: #eee;
+                font-size: 14px;
+            }
+            body:has(#trade .livesearch-btn) #finer-live-contact { display: block; }
+            #finer-live-contact .finer-live-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+            #finer-live-contact button { padding: 3px 10px; background: #522424; border: 1px solid grey; color: white; cursor: pointer; }
+            #finer-live-contact button[aria-pressed="true"] { background: #185b2b; }
+            #finer-live-contact label { display: block; margin-bottom: 4px; }
+            #finer-live-contact select { width: 100%; padding: 4px; background: #222; color: white; border: 1px solid #777; }
+            #finer-live-contact-status { display: block; margin-top: 8px; }
         </style>
     `);
     const globalFiner = $(`
@@ -145,6 +165,21 @@
         </span>
     `);
 
+    const liveContactPanel = document.createElement('section');
+    liveContactPanel.id = 'finer-live-contact';
+    liveContactPanel.setAttribute('aria-label', 'Live contact');
+    liveContactPanel.innerHTML = [
+        '<div class="finer-live-heading"><strong>Live contact</strong>',
+        '<button type="button" aria-label="Enable live contact" aria-pressed="false">Off</button></div>',
+        '<label for="finer-live-contact-mode">New listing action</label>',
+        '<select id="finer-live-contact-mode">',
+        '<option value="either">Available contact button</option>',
+        '<option value="whisper">Direct Whisper</option>',
+        '<option value="travel">Travel to Hideout</option>',
+        '</select>',
+        '<output id="finer-live-contact-status" aria-live="polite">Off</output>'
+    ].join('');
+
     const modMap = {
         life: 'total_life',
         cold: 'total_cold_resistance',
@@ -209,7 +244,7 @@
     }
 
     // The trade app replaces its mount element's contents when it starts.
-    $('body').append(scriptStyle, globalFiner);
+    $('body').append(scriptStyle, globalFiner, liveContactPanel);
 
     let $dragging = null;
     let offset = null;
@@ -284,6 +319,139 @@
         subtree: true, childList: true, characterData: true
     });
     document.querySelectorAll(searchMod).forEach(updateDamageAverages);
+
+    // Live contact uses only listings delivered by the active live search.
+    const liveContactToggle = liveContactPanel.querySelector('button');
+    const liveContactMode = liveContactPanel.querySelector('select');
+    const liveContactStatus = liveContactPanel.querySelector('output');
+    const contactedListings = new Set();
+    const pendingLiveListings = new Set();
+    const knownLiveListings = new Set();
+    let liveContactEnabled = false;
+    let liveContactSession = null;
+    let liveContactUnsubscribe;
+    let liveContactScheduled = false;
+    let liveContactClicks = 0;
+
+    function updateLiveContactStatus() {
+        let status = 'Off';
+        if (liveContactEnabled) {
+            const active = getTradeApp()?.transient?.search?.active;
+            if (!active?.live) status = 'Waiting for live search';
+            else if (active.dirty) status = 'Filters changed. Run Search';
+            else status = 'Waiting for new items';
+            status += ' · ' + liveContactClicks + ' clicks';
+        }
+        if (liveContactStatus.textContent !== status) liveContactStatus.textContent = status;
+    }
+
+    function syncLiveContactSession(active) {
+        const session = active?.live ? active.localId : null;
+        if (session === liveContactSession) return;
+        liveContactSession = session;
+        pendingLiveListings.clear();
+        knownLiveListings.clear();
+        for (const result of active?.results ?? []) {
+            for (const id of Array.isArray(result.result) ? result.result : [result.result]) {
+                if (id) knownLiveListings.add(id);
+            }
+        }
+    }
+
+    function processLiveContacts() {
+        liveContactScheduled = false;
+        if (!liveContactEnabled) return;
+        const app = getTradeApp();
+        const active = app?.transient?.search?.active;
+        syncLiveContactSession(active);
+        updateLiveContactStatus();
+        if (app?.state.tab !== 'search' || !active?.live || active.dirty) return;
+
+        const whisperLabel = app.translate('Direct Whisper');
+        const travelLabel = app.translate('Travel to Hideout');
+        for (const row of document.querySelectorAll('#trade .resultset > .row[data-id]')) {
+            const id = row.getAttribute('data-id');
+            if (!pendingLiveListings.has(id) || contactedListings.has(id)) continue;
+            const button = row.querySelector('button.direct-btn');
+            if (!button || button.disabled || button.matches('.disabled, .expired, .active')) continue;
+            const label = button.textContent.trim();
+            const isWhisper = label === whisperLabel;
+            const isTravel = label === travelLabel;
+            if (!isWhisper && !isTravel) continue;
+
+            pendingLiveListings.delete(id);
+            if ((liveContactMode.value === 'whisper' && !isWhisper) ||
+                (liveContactMode.value === 'travel' && !isTravel)) continue;
+
+            // Mark before clicking so DOM updates cannot contact the listing twice.
+            contactedListings.add(id);
+            liveContactClicks++;
+            button.click();
+        }
+        updateLiveContactStatus();
+    }
+
+    function scheduleLiveContacts() {
+        if (!liveContactEnabled || liveContactScheduled) return;
+        liveContactScheduled = true;
+        queueMicrotask(processLiveContacts);
+    }
+
+    const liveContactObserver = new MutationObserver(scheduleLiveContacts);
+
+    liveContactToggle.addEventListener('click', () => {
+        if (!liveContactEnabled) {
+            const app = getTradeApp();
+            if (!app?.$store?.subscribe) {
+                liveContactStatus.textContent = 'Trade app is still loading';
+                return;
+            }
+
+            liveContactEnabled = true;
+            liveContactSession = null;
+            syncLiveContactSession(app.transient.search.active);
+            // Enabling never contacts items already present, including unfetched hits.
+            for (const row of document.querySelectorAll('#trade .resultset > .row[data-id]')) {
+                knownLiveListings.add(row.getAttribute('data-id'));
+            }
+            liveContactUnsubscribe = app.$store.subscribe((mutation, state) => {
+                const active = state.transient.search.active;
+                syncLiveContactSession(active);
+                if (active?.dirty) pendingLiveListings.clear();
+                if (active?.live && !active.dirty && active.type === 'search' &&
+                    mutation.type === 'addSearchResult' && mutation.payload.localId === active.localId) {
+                    const hits = mutation.payload.result;
+                    for (const id of Array.isArray(hits) ? hits : [hits]) {
+                        if (!id || knownLiveListings.has(id) || contactedListings.has(id)) continue;
+                        knownLiveListings.add(id);
+                        pendingLiveListings.add(id);
+                    }
+                }
+                scheduleLiveContacts();
+            });
+            liveContactObserver.observe(document.querySelector('#trade'), {
+                subtree: true, childList: true, characterData: true,
+                attributes: true, attributeFilter: ['class', 'disabled', 'data-id']
+            });
+            scheduleLiveContacts();
+        } else {
+            liveContactEnabled = false;
+            liveContactUnsubscribe?.();
+            liveContactObserver.disconnect();
+            pendingLiveListings.clear();
+        }
+
+        liveContactToggle.textContent = liveContactEnabled ? 'On' : 'Off';
+        liveContactToggle.setAttribute('aria-pressed', String(liveContactEnabled));
+        liveContactToggle.setAttribute('aria-label', liveContactEnabled ? 'Disable live contact' : 'Enable live contact');
+        updateLiveContactStatus();
+    });
+
+    liveContactMode.addEventListener('change', () => {
+        // A mode change applies to the next arrivals.
+        pendingLiveListings.clear();
+        updateLiveContactStatus();
+    });
 
     //document listeners
     $(document)
