@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poe trade finer-search-options
 // @namespace    http://tampermonkey.net/
-// @version      3.0.0
+// @version      3.1.0
 // @updateURL    https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @downloadURL  https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @description  enables finer search options in the official Path of Exile 1 and 2 trade sites, allowing filtering in/out mods directly from the current search result list
@@ -235,6 +235,55 @@
     document.addEventListener('compositionend', event => {
         if (prefixFuzzySearch(event)) event.target.dispatchEvent(new Event('input', { bubbles: true }));
     }, true);
+
+    function updateDamageAverages(mod) {
+        const text = $(mod).children('.s.lc').first()[0];
+        if (!text) return;
+        for (const line of [...text.children]) {
+            if (line.tagName !== 'SPAN') continue;
+            const annotation = line.querySelector('.finer-average-damage');
+            const match = line.textContent.match(/^Adds\s+(\d[\d,]*)\s+to\s+(\d[\d,]*)\s+(Physical|Fire|Cold|Lightning|Chaos)\s+Damage\b/i);
+            if (!match) {
+                annotation?.remove();
+                continue;
+            }
+
+            const min = Number(match[1].replace(/,/g, ''));
+            const max = Number(match[2].replace(/,/g, ''));
+            if (!Number.isFinite(min) || !Number.isFinite(max) || min > max) {
+                annotation?.remove();
+                continue;
+            }
+            const average = ((min + max) / 2).toLocaleString('en-US');
+            const label = ' (' + average + ')';
+            const averageSpan = annotation ?? document.createElement('span');
+            averageSpan.className = 'finer-average-damage';
+            averageSpan.title = 'Average ' + match[3].toLowerCase() + ' damage (' + match[1] + ' + ' + match[2] + ') / 2';
+            if (averageSpan.textContent !== label) averageSpan.textContent = label;
+            if (!annotation) line.append(averageSpan);
+        }
+    }
+
+    // Process existing results and newly loaded or refreshed item lines locally.
+    const damageObserver = new MutationObserver(records => {
+        const mods = new Set();
+        for (const record of records) {
+            const target = record.target.nodeType === Node.ELEMENT_NODE
+                ? record.target : record.target.parentElement;
+            const mod = target?.closest(searchMod);
+            if (mod) mods.add(mod);
+            for (const node of record.addedNodes) {
+                if (node.nodeType !== Node.ELEMENT_NODE) continue;
+                if (node.matches(searchMod)) mods.add(node);
+                node.querySelectorAll(searchMod).forEach(item => mods.add(item));
+            }
+        }
+        mods.forEach(updateDamageAverages);
+    });
+    damageObserver.observe(document.querySelector('#trade') ?? document.body, {
+        subtree: true, childList: true, characterData: true
+    });
+    document.querySelectorAll(searchMod).forEach(updateDamageAverages);
 
     //document listeners
     $(document)
