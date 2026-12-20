@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poe trade finer-search-options
 // @namespace    http://tampermonkey.net/
-// @version      3.2.1
+// @version      3.2.2
 // @updateURL    https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @downloadURL  https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @description  enables finer search options in the official Path of Exile 1 and 2 trade sites, allowing filtering in/out mods directly from the current search result list
@@ -351,10 +351,8 @@
         liveContactSession = session;
         pendingLiveListings.clear();
         knownLiveListings.clear();
-        for (const result of active?.results ?? []) {
-            for (const id of Array.isArray(result.result) ? result.result : [result.result]) {
-                if (id) knownLiveListings.add(id);
-            }
+        for (const row of document.querySelectorAll('#trade .resultset > .row[data-id]')) {
+            knownLiveListings.add(row.getAttribute('data-id'));
         }
     }
 
@@ -365,13 +363,24 @@
         const active = app?.transient?.search?.active;
         syncLiveContactSession(active);
         updateLiveContactStatus();
-        if (app?.state.tab !== 'search' || !active?.live || active.dirty) return;
+        if (app?.state.tab !== 'search' || !active?.live || active.dirty) {
+            pendingLiveListings.clear();
+            for (const row of document.querySelectorAll('#trade .resultset > .row[data-id]')) {
+                knownLiveListings.add(row.getAttribute('data-id'));
+            }
+            return;
+        }
 
         const whisperLabel = app.translate('Direct Whisper');
         const travelLabel = app.translate('Travel to Hideout');
         for (const row of document.querySelectorAll('#trade .resultset > .row[data-id]')) {
             const id = row.getAttribute('data-id');
-            if (!pendingLiveListings.has(id) || contactedListings.has(id)) continue;
+            if (!knownLiveListings.has(id)) {
+                knownLiveListings.add(id);
+                pendingLiveListings.add(id);
+            }
+            if (contactedListings.has(id)) pendingLiveListings.delete(id);
+            if (!pendingLiveListings.has(id)) continue;
             const button = row.querySelector('button.direct-btn');
             if (!button || button.disabled || button.matches('.disabled, .expired, .active')) continue;
             const label = button.textContent.trim();
@@ -410,23 +419,16 @@
             liveContactEnabled = true;
             liveContactSession = null;
             syncLiveContactSession(app.transient.search.active);
-            // Enabling never contacts items already present, including unfetched hits.
-            for (const row of document.querySelectorAll('#trade .resultset > .row[data-id]')) {
-                knownLiveListings.add(row.getAttribute('data-id'));
-            }
-            liveContactUnsubscribe = app.$store.subscribe((mutation, state) => {
-                const active = state.transient.search.active;
-                syncLiveContactSession(active);
-                if (active?.dirty) pendingLiveListings.clear();
-                if (active?.live && !active.dirty && active.type === 'search' &&
-                    mutation.type === 'addSearchResult' && mutation.payload.localId === active.localId) {
-                    const hits = mutation.payload.result;
-                    for (const id of Array.isArray(hits) ? hits : [hits]) {
-                        if (!id || knownLiveListings.has(id) || contactedListings.has(id)) continue;
-                        knownLiveListings.add(id);
-                        pendingLiveListings.add(id);
-                    }
+            // Baseline unfetched hits too, so loading older results cannot trigger contact.
+            for (const result of app.transient.search.active?.results ?? []) {
+                for (const id of Array.isArray(result.result) ? result.result : [result.result]) {
+                    if (id) knownLiveListings.add(id);
                 }
+            }
+            // Store updates handle live-search transitions. New items are detected
+            // from rendered row IDs instead of depending on private mutation payloads.
+            liveContactUnsubscribe = app.$store.subscribe((mutation, state) => {
+                syncLiveContactSession(state.transient.search.active);
                 scheduleLiveContacts();
             });
             liveContactObserver.observe(document.querySelector('#trade'), {
