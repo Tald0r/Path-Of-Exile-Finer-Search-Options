@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poe trade finer-search-options
 // @namespace    http://tampermonkey.net/
-// @version      3.3.4
+// @version      3.3.5
 // @updateURL    https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @downloadURL  https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @description  enables finer search options in the official Path of Exile 1 and 2 trade sites, allowing filtering in/out mods directly from the current search result list
@@ -394,7 +394,7 @@
         }
 
         if (!validContactDelays()) return;
-        const contacts = readyLiveContacts(app);
+        const contacts = readyLiveContacts(app, nextContactAt > performance.now());
         const nextContact = contacts.next().value;
         if (!nextContact) {
             clearContactDelay();
@@ -437,16 +437,8 @@
         updateLiveContactStatus();
     }
 
-    function* readyLiveContacts(app) {
-        const confirmTravelLabel = app.translate('In demand. Teleport anyway?');
-        for (const id of awaitingTravelConfirmation) {
-            const row = document.querySelector('#trade .resultset > .row[data-id="' + CSS.escape(id) + '"]');
-            const button = row && getReadyContactButton(row);
-            // The site also uses "expired" styling on its enabled in-demand prompt.
-            if (button && button.textContent.trim() === confirmTravelLabel) {
-                yield { id, button, confirmTravel: true };
-            }
-        }
+    function* readyLiveContacts(app, confirmationsFirst) {
+        if (confirmationsFirst) yield* readyTravelConfirmations(app);
 
         const whisperLabel = app.translate('Direct Whisper');
         const travelLabel = app.translate('Travel to Hideout');
@@ -471,6 +463,26 @@
                 continue;
             }
             yield { id, button, isTravel };
+        }
+
+        if (!confirmationsFirst) yield* readyTravelConfirmations(app);
+    }
+
+    function* readyTravelConfirmations(app) {
+        if (!awaitingTravelConfirmation.size) return;
+        const confirmTravelLabel = app.translate('In demand. Teleport anyway?');
+        for (const id of awaitingTravelConfirmation) {
+            const row = document.querySelector('#trade .resultset > .row[data-id="' + CSS.escape(id) + '"]');
+            const button = row?.querySelector('button.direct-btn');
+            if (!button || button.matches('.active')) {
+                awaitingTravelConfirmation.delete(id);
+                continue;
+            }
+
+            // The site also uses "expired" styling on its enabled in-demand prompt.
+            if (!button.disabled && !button.matches('.disabled') && button.textContent.trim() === confirmTravelLabel) {
+                yield { id, button, confirmTravel: true };
+            }
         }
     }
 
