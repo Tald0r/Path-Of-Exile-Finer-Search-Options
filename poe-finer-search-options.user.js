@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poe trade finer-search-options
 // @namespace    http://tampermonkey.net/
-// @version      3.3.3
+// @version      3.3.4
 // @updateURL    https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @downloadURL  https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @description  enables finer search options in the official Path of Exile 1 and 2 trade sites, allowing filtering in/out mods directly from the current search result list
@@ -394,40 +394,8 @@
         }
 
         if (!validContactDelays()) return;
-        const whisperLabel = app.translate('Direct Whisper');
-        const travelLabel = app.translate('Travel to Hideout');
-        const confirmTravelLabel = app.translate('In demand. Teleport anyway?');
-        const readyContacts = new Map();
-        let travelConfirmation;
-        for (const row of document.querySelectorAll('#trade .resultset > .row[data-id]')) {
-            const id = row.getAttribute('data-id');
-            if (!knownLiveListings.has(id) && !contactedListings.has(id)) {
-                knownLiveListings.add(id);
-                pendingLiveListings.add(id);
-            }
-            const button = row.querySelector('button.direct-btn');
-            if (!button || button.disabled || button.matches('.disabled, .active')) continue;
-            const label = button.textContent.trim();
-            // The site also uses "expired" styling on its enabled in-demand prompt.
-            if (awaitingTravelConfirmation.has(id) && label === confirmTravelLabel) {
-                travelConfirmation ??= { id, button, confirmTravel: true };
-                readyContacts.set(id, { id, button, confirmTravel: true });
-                continue;
-            }
-            if (!pendingLiveListings.has(id) || contactedListings.has(id) || button.matches('.expired')) continue;
-            const isWhisper = label === whisperLabel;
-            const isTravel = label === travelLabel;
-            if (!isWhisper && !isTravel) continue;
-
-            if ((liveContactMode.value === 'whisper' && !isWhisper) ||
-                (liveContactMode.value === 'travel' && !isTravel)) {
-                pendingLiveListings.delete(id);
-                continue;
-            }
-            if (!readyContacts.has(id)) readyContacts.set(id, { id, button, isTravel });
-        }
-
-        const nextContact = travelConfirmation ?? readyContacts.values().next().value;
+        const contacts = readyLiveContacts(app);
+        const nextContact = contacts.next().value;
         if (!nextContact) {
             clearContactDelay();
             return;
@@ -456,14 +424,59 @@
         liveContactClicks++;
         clearContactDelay();
         lastContactId = id;
-        if (readyContacts.size > 1) {
+        const clickedAt = performance.now();
+        button.click();
+
+        // Check for a second eligible listing only after sending the first click.
+        if (!contacts.next().done) {
             const min = minContactDelay.valueAsNumber;
             const max = maxContactDelay.valueAsNumber;
-            nextContactAt = performance.now() + min + Math.floor(Math.random() * (max - min + 1));
+            nextContactAt = clickedAt + min + Math.floor(Math.random() * (max - min + 1));
         }
-        button.click();
         scheduleLiveContacts();
         updateLiveContactStatus();
+    }
+
+    function* readyLiveContacts(app) {
+        const confirmTravelLabel = app.translate('In demand. Teleport anyway?');
+        for (const id of awaitingTravelConfirmation) {
+            const row = document.querySelector('#trade .resultset > .row[data-id="' + CSS.escape(id) + '"]');
+            const button = row && getReadyContactButton(row);
+            // The site also uses "expired" styling on its enabled in-demand prompt.
+            if (button && button.textContent.trim() === confirmTravelLabel) {
+                yield { id, button, confirmTravel: true };
+            }
+        }
+
+        const whisperLabel = app.translate('Direct Whisper');
+        const travelLabel = app.translate('Travel to Hideout');
+        for (const row of document.querySelectorAll('#trade .resultset > .row[data-id]')) {
+            const id = row.getAttribute('data-id');
+            if (contactedListings.has(id)) continue;
+            if (!knownLiveListings.has(id)) {
+                knownLiveListings.add(id);
+                pendingLiveListings.add(id);
+            }
+            if (!pendingLiveListings.has(id)) continue;
+            const button = getReadyContactButton(row);
+            if (!button || button.matches('.expired')) continue;
+            const label = button.textContent.trim();
+            const isWhisper = label === whisperLabel;
+            const isTravel = label === travelLabel;
+            if (!isWhisper && !isTravel) continue;
+
+            if ((liveContactMode.value === 'whisper' && !isWhisper) ||
+                (liveContactMode.value === 'travel' && !isTravel)) {
+                pendingLiveListings.delete(id);
+                continue;
+            }
+            yield { id, button, isTravel };
+        }
+    }
+
+    function getReadyContactButton(row) {
+        const button = row.querySelector('button.direct-btn');
+        return button && !button.disabled && !button.matches('.disabled, .active') ? button : null;
     }
 
     function clearContactDelay() {
