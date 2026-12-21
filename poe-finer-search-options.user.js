@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poe trade finer-search-options
 // @namespace    http://tampermonkey.net/
-// @version      3.3.1
+// @version      3.3.2
 // @updateURL    https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @downloadURL  https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @description  enables finer search options in the official Path of Exile 1 and 2 trade sites, allowing filtering in/out mods directly from the current search result list
@@ -333,6 +333,7 @@
     const minContactDelay = liveContactPanel.querySelector('[name="min-delay"]');
     const maxContactDelay = liveContactPanel.querySelector('[name="max-delay"]');
     const contactedListings = new Set();
+    const awaitingTravelConfirmation = new Set();
     const pendingLiveListings = new Set();
     const knownLiveListings = new Set();
     let liveContactEnabled = false;
@@ -366,6 +367,7 @@
         if (session === liveContactSession) return;
         liveContactSession = session;
         pendingLiveListings.clear();
+        awaitingTravelConfirmation.clear();
         knownLiveListings.clear();
         for (const row of document.querySelectorAll('#trade .resultset > .row[data-id]')) {
             knownLiveListings.add(row.getAttribute('data-id'));
@@ -381,6 +383,7 @@
         updateLiveContactStatus();
         if (app?.state.tab !== 'search' || !active?.live || active.dirty) {
             pendingLiveListings.clear();
+            awaitingTravelConfirmation.clear();
             for (const row of document.querySelectorAll('#trade .resultset > .row[data-id]')) {
                 knownLiveListings.add(row.getAttribute('data-id'));
             }
@@ -401,35 +404,51 @@
 
         const whisperLabel = app.translate('Direct Whisper');
         const travelLabel = app.translate('Travel to Hideout');
+        const confirmTravelLabel = app.translate('In demand. Teleport anyway?');
+        let nextContact;
         for (const row of document.querySelectorAll('#trade .resultset > .row[data-id]')) {
             const id = row.getAttribute('data-id');
-            if (!knownLiveListings.has(id)) {
+            if (!knownLiveListings.has(id) && !contactedListings.has(id)) {
                 knownLiveListings.add(id);
                 pendingLiveListings.add(id);
             }
-            if (contactedListings.has(id)) pendingLiveListings.delete(id);
-            if (!pendingLiveListings.has(id)) continue;
             const button = row.querySelector('button.direct-btn');
-            if (!button || button.disabled || button.matches('.disabled, .expired, .active')) continue;
+            if (!button || button.disabled || button.matches('.disabled, .active')) continue;
             const label = button.textContent.trim();
+            // The site also uses "expired" styling on its enabled in-demand prompt.
+            if (awaitingTravelConfirmation.has(id) && label === confirmTravelLabel) {
+                nextContact = { id, button, confirmTravel: true };
+                break;
+            }
+            if (!pendingLiveListings.has(id) || contactedListings.has(id) || button.matches('.expired')) continue;
             const isWhisper = label === whisperLabel;
             const isTravel = label === travelLabel;
             if (!isWhisper && !isTravel) continue;
 
-            pendingLiveListings.delete(id);
             if ((liveContactMode.value === 'whisper' && !isWhisper) ||
-                (liveContactMode.value === 'travel' && !isTravel)) continue;
-
-            // Mark before clicking so DOM updates cannot contact the listing twice.
-            contactedListings.add(id);
-            liveContactClicks++;
-            const min = minContactDelay.valueAsNumber;
-            const max = maxContactDelay.valueAsNumber;
-            nextContactAt = performance.now() + min + Math.floor(Math.random() * (max - min + 1));
-            button.click();
-            scheduleLiveContacts();
-            break;
+                (liveContactMode.value === 'travel' && !isTravel)) {
+                pendingLiveListings.delete(id);
+                continue;
+            }
+            nextContact ??= { id, button, isTravel };
         }
+
+        if (!nextContact) return;
+        const { id, button, isTravel, confirmTravel } = nextContact;
+        if (confirmTravel) {
+            awaitingTravelConfirmation.delete(id);
+        } else {
+            pendingLiveListings.delete(id);
+            contactedListings.add(id);
+            if (isTravel) awaitingTravelConfirmation.add(id);
+        }
+
+        liveContactClicks++;
+        const min = minContactDelay.valueAsNumber;
+        const max = maxContactDelay.valueAsNumber;
+        nextContactAt = performance.now() + min + Math.floor(Math.random() * (max - min + 1));
+        button.click();
+        scheduleLiveContacts();
         updateLiveContactStatus();
     }
 
@@ -476,6 +495,7 @@
             clearTimeout(liveContactTimer);
             liveContactTimer = undefined;
             pendingLiveListings.clear();
+            awaitingTravelConfirmation.clear();
         }
 
         liveContactToggle.textContent = liveContactEnabled ? 'On' : 'Off';
@@ -490,6 +510,7 @@
     liveContactMode.addEventListener('change', () => {
         // A mode change applies to the next arrivals.
         pendingLiveListings.clear();
+        awaitingTravelConfirmation.clear();
         updateLiveContactStatus();
     });
 

@@ -4,9 +4,9 @@ It extends what the "Filter by item stats" button does but allows finer control 
 
 Flat damage mods show their average beside the rolled values. For example, `Adds 1 to 493 Lightning Damage (247)` uses `(1 + 493) / 2`. Half-point averages remain visible, such as `(170.5)` for `1 to 340`.
 
-The **Live contact** overlay starts **Off**. Choose Direct Whisper, Travel to Hideout, or the available contact button, then turn it **On**. With live search active, it clicks the native contact button once per newly delivered listing and spaces out clicks using **Min delay (ms)** and **Max delay (ms)**. The default is 1,500 to 2,500 ms between clicks. Set both fields to the same value for a fixed delay. Invalid values pause automatic clicks. Existing results are skipped. Turn it **Off** to stop automatic clicks.
+The **Live contact** overlay starts **Off**. Choose Direct Whisper, Travel to Hideout, or the available contact button, then turn it **On**. With live search active, it clicks the native contact button for each newly delivered listing and spaces out clicks using **Min delay (ms)** and **Max delay (ms)**. The default is 1,500 to 2,500 ms between clicks. Set both fields to the same value for a fixed delay. Invalid values pause automatic clicks. Existing results are skipped. Turn it **Off** to stop automatic clicks.
 
-This uses a userscript click through the site's own handler. It cannot generate a trusted physical mouse event. The site handles authentication, availability, errors, and rate limits. An “In demand. Teleport anyway?” prompt requires a manual click. The overlay counts click attempts. Seller delivery and teleport success are shown by the trade site.
+This uses a userscript click through the site's own handler. It cannot generate a trusted physical mouse event. The site handles authentication, availability, errors, and rate limits. If an automatic travel attempt opens “In demand. Teleport anyway?”, Live contact clicks that prompt once using the same delay settings. The overlay counts click attempts. Seller delivery and teleport success are shown by the trade site.
 
 *Showcase*  
 ![](https://github.com/maxbourdarie/Path-Of-Exile-Finer-Search-Options/blob/master/images/Poe-finer-search-video-showcase.gif)
