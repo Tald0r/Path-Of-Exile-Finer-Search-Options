@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poe trade finer-search-options
 // @namespace    http://tampermonkey.net/
-// @version      3.3.2
+// @version      3.3.3
 // @updateURL    https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @downloadURL  https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @description  enables finer search options in the official Path of Exile 1 and 2 trade sites, allowing filtering in/out mods directly from the current search result list
@@ -342,6 +342,7 @@
     let liveContactScheduled = false;
     let liveContactClicks = 0;
     let nextContactAt = 0;
+    let lastContactId;
     let liveContactTimer;
 
     function validContactDelays() {
@@ -366,6 +367,7 @@
         const session = active?.live ? active.localId : null;
         if (session === liveContactSession) return;
         liveContactSession = session;
+        clearContactDelay();
         pendingLiveListings.clear();
         awaitingTravelConfirmation.clear();
         knownLiveListings.clear();
@@ -382,6 +384,7 @@
         syncLiveContactSession(active);
         updateLiveContactStatus();
         if (app?.state.tab !== 'search' || !active?.live || active.dirty) {
+            clearContactDelay();
             pendingLiveListings.clear();
             awaitingTravelConfirmation.clear();
             for (const row of document.querySelectorAll('#trade .resultset > .row[data-id]')) {
@@ -391,21 +394,11 @@
         }
 
         if (!validContactDelays()) return;
-        const remainingDelay = nextContactAt - performance.now();
-        if (remainingDelay > 0) {
-            if (liveContactTimer === undefined) {
-                liveContactTimer = setTimeout(() => {
-                    liveContactTimer = undefined;
-                    scheduleLiveContacts();
-                }, Math.ceil(remainingDelay));
-            }
-            return;
-        }
-
         const whisperLabel = app.translate('Direct Whisper');
         const travelLabel = app.translate('Travel to Hideout');
         const confirmTravelLabel = app.translate('In demand. Teleport anyway?');
-        let nextContact;
+        const readyContacts = new Map();
+        let travelConfirmation;
         for (const row of document.querySelectorAll('#trade .resultset > .row[data-id]')) {
             const id = row.getAttribute('data-id');
             if (!knownLiveListings.has(id) && !contactedListings.has(id)) {
@@ -417,8 +410,9 @@
             const label = button.textContent.trim();
             // The site also uses "expired" styling on its enabled in-demand prompt.
             if (awaitingTravelConfirmation.has(id) && label === confirmTravelLabel) {
-                nextContact = { id, button, confirmTravel: true };
-                break;
+                travelConfirmation ??= { id, button, confirmTravel: true };
+                readyContacts.set(id, { id, button, confirmTravel: true });
+                continue;
             }
             if (!pendingLiveListings.has(id) || contactedListings.has(id) || button.matches('.expired')) continue;
             const isWhisper = label === whisperLabel;
@@ -430,11 +424,27 @@
                 pendingLiveListings.delete(id);
                 continue;
             }
-            nextContact ??= { id, button, isTravel };
+            if (!readyContacts.has(id)) readyContacts.set(id, { id, button, isTravel });
         }
 
-        if (!nextContact) return;
+        const nextContact = travelConfirmation ?? readyContacts.values().next().value;
+        if (!nextContact) {
+            clearContactDelay();
+            return;
+        }
+
         const { id, button, isTravel, confirmTravel } = nextContact;
+        const remainingDelay = nextContactAt - performance.now();
+        if (remainingDelay > 0 && id !== lastContactId) {
+            if (liveContactTimer === undefined) {
+                liveContactTimer = setTimeout(() => {
+                    liveContactTimer = undefined;
+                    scheduleLiveContacts();
+                }, Math.ceil(remainingDelay));
+            }
+            return;
+        }
+
         if (confirmTravel) {
             awaitingTravelConfirmation.delete(id);
         } else {
@@ -444,12 +454,22 @@
         }
 
         liveContactClicks++;
-        const min = minContactDelay.valueAsNumber;
-        const max = maxContactDelay.valueAsNumber;
-        nextContactAt = performance.now() + min + Math.floor(Math.random() * (max - min + 1));
+        clearContactDelay();
+        lastContactId = id;
+        if (readyContacts.size > 1) {
+            const min = minContactDelay.valueAsNumber;
+            const max = maxContactDelay.valueAsNumber;
+            nextContactAt = performance.now() + min + Math.floor(Math.random() * (max - min + 1));
+        }
         button.click();
         scheduleLiveContacts();
         updateLiveContactStatus();
+    }
+
+    function clearContactDelay() {
+        clearTimeout(liveContactTimer);
+        liveContactTimer = undefined;
+        nextContactAt = 0;
     }
 
     function scheduleLiveContacts() {
@@ -492,8 +512,7 @@
             liveContactEnabled = false;
             liveContactUnsubscribe?.();
             liveContactObserver.disconnect();
-            clearTimeout(liveContactTimer);
-            liveContactTimer = undefined;
+            clearContactDelay();
             pendingLiveListings.clear();
             awaitingTravelConfirmation.clear();
         }
@@ -509,6 +528,7 @@
 
     liveContactMode.addEventListener('change', () => {
         // A mode change applies to the next arrivals.
+        clearContactDelay();
         pendingLiveListings.clear();
         awaitingTravelConfirmation.clear();
         updateLiveContactStatus();
