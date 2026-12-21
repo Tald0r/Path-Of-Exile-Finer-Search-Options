@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poe trade finer-search-options
 // @namespace    http://tampermonkey.net/
-// @version      3.3.0
+// @version      3.3.1
 // @updateURL    https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @downloadURL  https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @description  enables finer search options in the official Path of Exile 1 and 2 trade sites, allowing filtering in/out mods directly from the current search result list
@@ -90,6 +90,7 @@
             }
             body:has(#trade .livesearch-btn) #finer-live-contact { display: block; }
             #finer-live-contact .finer-live-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+            #finer-live-contact-title { flex: 1; cursor: move; user-select: none; }
             #finer-live-contact button { padding: 3px 10px; background: #522424; border: 1px solid grey; color: white; cursor: pointer; }
             #finer-live-contact button[aria-pressed="true"] { background: #185b2b; }
             #finer-live-contact label { display: block; margin-bottom: 4px; }
@@ -171,7 +172,7 @@
     liveContactPanel.id = 'finer-live-contact';
     liveContactPanel.setAttribute('aria-label', 'Live contact');
     liveContactPanel.innerHTML = [
-        '<div class="finer-live-heading"><strong>Live contact</strong>',
+        '<div class="finer-live-heading"><strong id="finer-live-contact-title">Live contact</strong>',
         '<button type="button" aria-label="Enable live contact" aria-pressed="false">Off</button></div>',
         '<label for="finer-live-contact-mode">New listing action</label>',
         '<select id="finer-live-contact-mode">',
@@ -252,8 +253,7 @@
     // The trade app replaces its mount element's contents when it starts.
     $('body').append(scriptStyle, globalFiner, liveContactPanel);
 
-    let $dragging = null;
-    let offset = null;
+    let panelDrag = null;
 
     function prefixFuzzySearch(event) {
         const input = event.target;
@@ -503,38 +503,49 @@
         .on('click','#finer-search-global > .finer-search-global-body > .finer-search-global-section.mods > .finer-search-global-section-body > .finer-global-btn > .finer-global-btn-pm', function(e){ addPseudoMods(e) })
         .on('click','#finer-search-global > .finer-search-global-body > .finer-search-global-section.misc > .finer-search-global-section-body > .finer-global-btn > .finer-global-btn-pm', function(e){ addCurrencyLimit(e) })
         .on('click','.finer-search-global-toggle-collapsed', function(e){ toggleFiltersVisibility(e) })
-        //-----------step 5 : on click in the global div title, toggle draggable
-        .on("mousedown", "#finer-search-global-title", function (e) { handleDragMouseDown(e) })
-        .on("mouseup", function (e) { clearDragVars() })
-        .on("mousemove", 'body', function(e) { handleDragMove(e) })
+        .on('mousedown', '#finer-search-global-title, #finer-live-contact-title', startPanelDrag)
+        .on('mousemove', movePanelDrag)
+        .on('mouseup', stopPanelDrag);
 
-    //fix for draggable going out of viewport when resizing
-    $(window)
-        .on('resize', function(e){ $('#finer-search-global').offset({ right: 10, top: 50 }) })
+    $(window).on('blur', stopPanelDrag).on('resize', () => {
+        for (const panel of [globalFiner[0], liveContactPanel]) {
+            if (!panel.style.left || !panel.getClientRects().length) continue;
+            const bounds = panel.getBoundingClientRect();
+            positionPanel(panel, bounds.left, bounds.top);
+        }
+    });
 
-    const clearDragVars = () => {
-        $dragging = null ;
-        offset = null;
+    function startPanelDrag(event) {
+        if (event.button !== 0) return;
+        const panel = event.currentTarget.closest('#finer-search-global, #finer-live-contact');
+        const bounds = panel.getBoundingClientRect();
+        panelDrag = {
+            panel,
+            x: event.clientX - bounds.left,
+            y: event.clientY - bounds.top
+        };
+        event.preventDefault();
     }
 
-    const handleDragMouseDown = e =>{
-        $dragging = $(e.target).parent();
-        const tmpoff = $dragging.offset();
-        offset = {
-            maxX:$(window).width()-$dragging.width(),
-            maxY:$(window).height()-$dragging.height(),
-            xoff: e.pageX - tmpoff.left,
-            yoff: e.pageY - tmpoff.top
+    function movePanelDrag(event) {
+        if (!panelDrag) return;
+        if (!(event.buttons & 1)) {
+            stopPanelDrag();
+            return;
         }
+        positionPanel(panelDrag.panel, event.clientX - panelDrag.x, event.clientY - panelDrag.y);
     }
 
-    const handleDragMove = e =>{
-        if ($dragging){
-            $dragging.offset({
-                top: Math.max(0,Math.min(e.pageY- offset.yoff, offset.maxY)),
-                left: Math.max(0,Math.min(e.pageX- offset.xoff, offset.maxX))
-            });
-        }
+    function stopPanelDrag() {
+        panelDrag = null;
+    }
+
+    function positionPanel(panel, left, top) {
+        const bounds = panel.getBoundingClientRect();
+        panel.style.left = Math.max(0, Math.min(left, window.innerWidth - bounds.width)) + 'px';
+        panel.style.top = Math.max(0, Math.min(top, window.innerHeight - bounds.height)) + 'px';
+        panel.style.right = 'auto';
+        panel.style.bottom = 'auto';
     }
 
     const toggleFiltersVisibility = e => {
