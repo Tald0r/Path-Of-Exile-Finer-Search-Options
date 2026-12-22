@@ -1,6 +1,6 @@
 # Path-Of-Exile-Finer-Search-Options
-Poe Finer Search Options is a userScript enhancing the official [Path of Exile 1](https://www.pathofexile.com/trade) and [Path of Exile 2](https://www.pathofexile.com/trade2/search/poe2/) trade websites by adding the ability to include/exclude any item mod directly from the search result list,  so that you dont have to go back to your filter option back and forth.
-It extends what the "Filter by item stats" button does but allows finer control over what it offers.
+Poe Finer Search Options is a userScript enhancing the official [Path of Exile 1](https://www.pathofexile.com/trade) and [Path of Exile 2](https://pathofexile2.com/trade/search/poe2/) trade websites by adding the ability to include/exclude any item mod directly from the search result list,  so that you dont have to go back to your filter option back and forth.
+It extends what the "Filter by item stats" button does but allows finer control over what it offers. The script also supports the [alternate PoE 2 trade address](https://www.pathofexile.com/trade2/search/poe2/).
 
 Flat damage mods show their average beside the rolled values. For example, `Adds 1 to 493 Lightning Damage (247)` uses `(1 + 493) / 2`. Half-point averages remain visible, such as `(170.5)` for `1 to 340`.
 

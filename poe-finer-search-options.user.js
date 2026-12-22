@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poe trade finer-search-options
 // @namespace    http://tampermonkey.net/
-// @version      3.3.5
+// @version      3.3.6
 // @updateURL    https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @downloadURL  https://raw.githubusercontent.com/Tald0r/Path-Of-Exile-Finer-Search-Options/master/poe-finer-search-options.user.js
 // @description  enables finer search options in the official Path of Exile 1 and 2 trade sites, allowing filtering in/out mods directly from the current search result list
@@ -10,6 +10,8 @@
 // @match        https://www.pathofexile.com/trade/*
 // @match        https://www.pathofexile.com/trade2
 // @match        https://www.pathofexile.com/trade2/*
+// @match        https://pathofexile2.com/trade
+// @match        https://pathofexile2.com/trade/*
 // @require      https://ajax.googleapis.com/ajax/libs/jquery/3.4.1/jquery.min.js
 // @license      MIT
 // @grant        none
@@ -17,27 +19,30 @@
 
 (function($) {
     'use strict';
+    const standaloneTrade = location.hostname === 'pathofexile2.com';
+    const tradeRoot = standaloneTrade ? '#app main.trade__main' : '#trade';
+
 
     //---------HTML---------//
     const scriptStyle=$(`
         <style>
-            #trade .resultset .item-mod > .lc.l > .d,
-            #trade .resultset .itemBoxContent > .content > div[class*="Mod"] > .lc.l > .d {
+            ${tradeRoot} .resultset .item-mod > .lc.l > .d,
+            ${tradeRoot} .resultset .itemBoxContent > .content > div[class*="Mod"] > .lc.l > .d {
                 display: inline-block;
             }
-            #trade .finer-filter-buttons {
+            ${tradeRoot} .finer-filter-buttons {
                 display: inline-flex;
                 gap: 2px;
                 margin-right: 3px;
                 vertical-align: top;
             }
-            #trade .finer-filterable > .finer-filter-buttons {
+            ${tradeRoot} .finer-filterable > .finer-filter-buttons {
                 position: absolute;
                 top: 0;
                 right: 8px;
                 margin-right: 0;
             }
-            #trade .finer-filter-buttons > button {
+            ${tradeRoot} .finer-filter-buttons > button {
                 appearance: none;
                 min-width: 28px;
                 height: 16px;
@@ -51,8 +56,8 @@
                 line-height: 1;
                 cursor: pointer;
             }
-            #trade .finer-filter-buttons > .finer-add-filter { background: rgba(2, 93, 34, 0.75); }
-            #trade .finer-filter-buttons > .finer-remove-filter { background: rgba(93, 2, 2, 0.75); }
+            ${tradeRoot} .finer-filter-buttons > .finer-add-filter { background: rgba(2, 93, 34, 0.75); }
+            ${tradeRoot} .finer-filter-buttons > .finer-remove-filter { background: rgba(93, 2, 2, 0.75); }
             .finer-filterable { position: relative; }
             .finer-filterable:hover { background: rgba(255, 255, 255, 0.2); }
             .finer-filtered{ background-color: rgba(0, 136, 0, .25); }
@@ -61,7 +66,7 @@
             .upArr::before{ content:"\\25BE";    position: absolute;    font-size: 25px;    top: -10px;    left: -3px; }
             .dnArr::before{ content:"\\25B8";    position: absolute;    font-size: 25px;    top: -10px;    left: -3px; }
             #finer-search-global{ display: none;    color: #fff;    height: max-content;    width: 12em;    background: rgba(0, 0, 0, 0.75);    position: fixed;    right: 10px;    top: 50px;    z-index: 1001;    font-size:130%;    user-select:none; }
-            body:has(#trade .livesearch-btn) #finer-search-global{ display: block; }
+            body:has(${tradeRoot} .livesearch-btn) #finer-search-global{ display: block; }
             #finer-search-global .hidden{ display: none; }
             #finer-search-global-title{ outline: 1px solid rgb(138, 86, 9);    background-color: rgb(90, 56, 6);    width: inherit;    display: block;    text-align: center;    text-transform: capitalize;    font-size: 115%;    cursor: move; }
             .finer-global-btn{ background: rgb(15, 48, 77);    outline: solid 1px rgb(76, 76, 125);    margin-top: 10px;    padding: 1px 1px 1px 0.3em;     display: grid;    grid-gap:3px;    grid-template-areas: "mod-name mod-minus mod-plus";    grid-template-columns: auto 1em 1em;    text-transform: capitalize; }
@@ -88,7 +93,7 @@
                 color: #eee;
                 font-size: 14px;
             }
-            body:has(#trade .livesearch-btn) #finer-live-contact { display: block; }
+            body:has(${tradeRoot} .livesearch-btn) #finer-live-contact { display: block; }
             #finer-live-contact .finer-live-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
             #finer-live-contact-title { flex: 1; cursor: move; user-select: none; }
             #finer-live-contact button { padding: 3px 10px; background: #522424; border: 1px solid grey; color: white; cursor: pointer; }
@@ -197,10 +202,10 @@
     };
 
     const resultMod = '.item-mod, .itemBoxContent > .content > div[class*="Mod"]';
-    const searchMod = resultMod.split(', ').map(selector => `#trade .resultset ${selector}`).join(', ');
+    const searchMod = resultMod.split(', ').map(selector => `${tradeRoot} .resultset ${selector}`).join(', ');
     const fuzzySearchInput = [
-        '#trade .search-select input.multiselect__input',
-        '#trade .search-advanced-items .filter-group-body .filter-select-mutate input.multiselect__input'
+        `${tradeRoot} .search-select input.multiselect__input`,
+        `${tradeRoot} .search-advanced-items .filter-group-body .filter-select-mutate input.multiselect__input`
     ].join(', ');
 
     const statId = mod => $(mod).children('[data-field^="stat."]').first().attr('data-field')?.slice(5);
@@ -210,16 +215,37 @@
     );
 
     let tradeApplication;
+    let tradeComponentOwner;
 
     function getTradeApp() {
         // Modern trade keeps its stateful component behind the module's root ref.
         const vueApp = tradeApplication?.app;
         const root = vueApp?._instance ?? vueApp?._container?._vnode?.component;
-        return root?.refs?.app ?? window.app;
+        if (!standaloneTrade) return root?.refs?.app ?? window.app;
+
+        if (tradeComponentOwner?.isUnmounted || !tradeComponentOwner?.refs?.app) {
+            tradeComponentOwner = findTradeComponent(root?.subTree);
+        }
+        return tradeComponentOwner?.refs?.app;
+    }
+
+    function findTradeComponent(vnode) {
+        const component = vnode?.component;
+        const tradeApp = component?.refs?.app;
+        if (tradeApp?.static_?.knownStatsFlat && tradeApp.$store) return component;
+
+        const subtree = component?.subTree ?? vnode?.suspense?.activeBranch;
+        if (subtree) return findTradeComponent(subtree);
+        if (Array.isArray(vnode?.children)) {
+            for (const child of vnode.children) {
+                const owner = findTradeComponent(child);
+                if (owner) return owner;
+            }
+        }
     }
 
     async function connectTradeApp() {
-        const entryPattern = /import\(['"](https:\/\/web\.poecdn\.com\/dist\/js\/trade\.[\w-]+\.js)['"]\)/;
+        const entryPattern = /import\(['"](https:\/\/web\.poecdn\.com\/dist\/js\/(?:trade|poe2-2)\.[\w-]+\.js)['"]\)/;
         const entry = [...document.scripts]
             .map(script => script.textContent.match(entryPattern)?.[1])
             .find(Boolean);
@@ -236,7 +262,7 @@
 
     function changeSearch(update) {
         const app = getTradeApp();
-        const button = document.querySelector('#trade button.search-btn');
+        const button = document.querySelector(`${tradeRoot} button.search-btn`);
         const loaded = app?.loaded === true || app?.loaded?.settled;
         if (!loaded || app.state.tab !== 'search' || !button || button.disabled) return;
 
@@ -321,7 +347,7 @@
         }
         mods.forEach(updateDamageAverages);
     });
-    damageObserver.observe(document.querySelector('#trade') ?? document.body, {
+    damageObserver.observe(document.querySelector(tradeRoot) ?? document.body, {
         subtree: true, childList: true, characterData: true
     });
     document.querySelectorAll(searchMod).forEach(updateDamageAverages);
@@ -371,7 +397,7 @@
         pendingLiveListings.clear();
         awaitingTravelConfirmation.clear();
         knownLiveListings.clear();
-        for (const row of document.querySelectorAll('#trade .resultset > .row[data-id]')) {
+        for (const row of document.querySelectorAll(`${tradeRoot} .resultset > .row[data-id]`)) {
             knownLiveListings.add(row.getAttribute('data-id'));
         }
     }
@@ -387,7 +413,7 @@
             clearContactDelay();
             pendingLiveListings.clear();
             awaitingTravelConfirmation.clear();
-            for (const row of document.querySelectorAll('#trade .resultset > .row[data-id]')) {
+            for (const row of document.querySelectorAll(`${tradeRoot} .resultset > .row[data-id]`)) {
                 knownLiveListings.add(row.getAttribute('data-id'));
             }
             return;
@@ -442,7 +468,7 @@
 
         const whisperLabel = app.translate('Direct Whisper');
         const travelLabel = app.translate('Travel to Hideout');
-        for (const row of document.querySelectorAll('#trade .resultset > .row[data-id]')) {
+        for (const row of document.querySelectorAll(`${tradeRoot} .resultset > .row[data-id]`)) {
             const id = row.getAttribute('data-id');
             if (contactedListings.has(id)) continue;
             if (!knownLiveListings.has(id)) {
@@ -472,7 +498,7 @@
         if (!awaitingTravelConfirmation.size) return;
         const confirmTravelLabel = app.translate('In demand. Teleport anyway?');
         for (const id of awaitingTravelConfirmation) {
-            const row = document.querySelector('#trade .resultset > .row[data-id="' + CSS.escape(id) + '"]');
+            const row = document.querySelector(`${tradeRoot} .resultset > .row[data-id="` + CSS.escape(id) + '"]');
             const button = row?.querySelector('button.direct-btn');
             if (!button || button.matches('.active')) {
                 awaitingTravelConfirmation.delete(id);
@@ -528,7 +554,7 @@
                 syncLiveContactSession(state.transient.search.active);
                 scheduleLiveContacts();
             });
-            liveContactObserver.observe(document.querySelector('#trade'), {
+            liveContactObserver.observe(document.querySelector(tradeRoot), {
                 subtree: true, childList: true, characterData: true,
                 attributes: true, attributeFilter: ['class', 'disabled', 'data-id']
             });
@@ -561,7 +587,7 @@
 
     //document listeners
     $(document)
-        .on('mouseenter', '#trade .resultset > .row', function(){ checkFilters(this) })
+        .on('mouseenter', `${tradeRoot} .resultset > .row`, function(){ checkFilters(this) })
         .on('mouseenter', searchMod, function(){ addButtons(this) })
         .on('mouseleave', searchMod, function(){ $(this).find('.finer-filter-buttons').detach() })
         .on('click', '.finer-filter-buttons button', function(e){ addOrRemoveFilter(e, this) })
